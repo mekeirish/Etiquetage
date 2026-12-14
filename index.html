@@ -26,7 +26,7 @@ button.danger { background: #a83b3b; }
 header { display: flex; align-items: center; gap: 8px; padding: 10px; }
 header h1 { flex: 1; text-align: center; font-size: 18px; }
 header button { padding: 8px 14px; }
-#zoneCamera { position: relative; display: none; height: 38vh; background: #000; flex: none; }
+#zoneCamera { position: relative; display: none; height: 32vh; background: #000; flex: none; }
 #video { width: 100%; height: 100%; object-fit: cover; }
 #calque { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #etat {
@@ -63,6 +63,30 @@ footer button { width: 100%; font-size: 17px; }
   background: #1a222d; color: #fff;
 }
 /*#FIN:style-fiche*/
+
+/*#BLOC:style-trouver*/
+.onglets { display: flex; gap: 6px; padding: 0 10px 8px; }
+.onglets button { flex: 1; padding: 10px; background: #1a222d; color: #93a1b3; }
+.onglets button.actif { background: #273241; color: #fff; box-shadow: inset 0 -3px #2ee58c; }
+#resultat { flex: 1; overflow-y: auto; padding: 0 10px 10px; }
+#infoProduit { padding: 12px; border-radius: 12px; background: #1a222d; margin-bottom: 10px; }
+#infoProduit.trouve { background: #12402b; }
+#infoProduit.inconnu { background: #4a2a14; }
+#infoProduit big { display: block; font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+#infoProduit small { display: block; color: #c4cfdb; margin-top: 4px; }
+/*#FIN:style-trouver*/
+
+/*#BLOC:style-tableau*/
+#zoneReleve { flex: 1; overflow-y: auto; padding: 0 10px 6px; }
+#zoneReleve #liste { flex: none; overflow: visible; padding: 0; }
+.navTableau { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.navTableau b { flex: 1; text-align: center; font-size: 14px; }
+.navTableau button { padding: 8px 11px; }
+#vueTableau, #planRayon, #plan {
+  width: 100%; display: block; background: #0b0f14; border-radius: 12px; margin-bottom: 8px;
+}
+.num { color: #93a1b3; font-weight: 400; }
+/*#FIN:style-tableau*/
 </style>
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <meta property="og:title" content="Etiquetage">
@@ -104,6 +128,13 @@ footer button { width: 100%; font-size: 17px; }
 </header>
 <!--#FIN:entete-->
 
+<!--#BLOC:onglets-->
+<div class="onglets">
+  <button id="ongletEtiquettes" class="actif">🏷️ Étiquettes</button>
+  <button id="ongletTrouver">🔎 Trouver</button>
+</div>
+<!--#FIN:onglets-->
+
 <!--#BLOC:camera-->
 <div id="zoneCamera">
   <video id="video" playsinline muted autoplay></video>
@@ -117,8 +148,23 @@ footer button { width: 100%; font-size: 17px; }
 <!--#FIN:camera-->
 
 <!--#BLOC:liste-->
-<ul id="liste"></ul>
-<footer><button id="btnSuivant">Rayon suivant ▼</button></footer>
+<div id="zoneReleve">
+  <div class="navTableau">
+    <button id="btnTabPrec" aria-label="Tableau précédent">◀</button>
+    <b id="nomTableau">Tableau 1</b>
+    <button id="btnTabSuiv" aria-label="Tableau suivant">▶</button>
+    <button id="btnMoinsLigne" aria-label="Enlever une ligne">−L</button>
+    <button id="btnPlusLigne" aria-label="Ajouter une ligne">+L</button>
+  </div>
+  <svg id="vueTableau"></svg>
+  <ul id="liste"></ul>
+</div>
+<div id="resultat" hidden>
+  <div id="infoProduit">Scannez le code-barres d'un produit</div>
+  <svg id="planRayon" hidden></svg>
+  <svg id="plan" hidden></svg>
+</div>
+<footer id="pied"><button id="btnSuivant">Rayon suivant ▼</button></footer>
 <!--#FIN:liste-->
 
 <!--#BLOC:fiche-->
@@ -139,11 +185,12 @@ footer button { width: 100%; font-size: 17px; }
 <!--#FIN:fiche-->
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
 /*#BLOC:donnees*/
 const $ = id => document.getElementById(id);
 const CHAMPS = ['nom', 'marque', 'format', 'prix', 'unitaire', 'ean', 'code'];
-let donnees = { rayon: 1, articles: [] };
+let donnees = { rayon: 1, tableau: 1, ligne: 1, lignes: {}, tableaux: {}, articles: [] };
 let base = null;
 
 function ouvrirBase() {
@@ -155,6 +202,7 @@ function ouvrirBase() {
       const lecture = base.transaction('etat').objectStore('etat').get('donnees');
       lecture.onsuccess = () => {
         if (lecture.result) donnees = lecture.result;
+        completer();
         resolve();
       };
     };
@@ -162,10 +210,51 @@ function ouvrirBase() {
   });
 }
 
+// Anciennes données (sans tableau ni ligne) : tout va dans tableau 1, ligne 1
+function completer() {
+  donnees.tableau = donnees.tableau || 1;
+  donnees.ligne = donnees.ligne || 1;
+  donnees.lignes = donnees.lignes || {};
+  donnees.tableaux = donnees.tableaux || {};
+  donnees.articles.forEach(a => {
+    a.tableau = a.tableau || 1;
+    a.ligne = a.ligne || 1;
+  });
+}
+
+// L'étiquette est-elle sur la ligne en cours ?
+function memePlace(a) {
+  return a.rayon === donnees.rayon && a.tableau === donnees.tableau && a.ligne === donnees.ligne;
+}
+
 function sauver() {
   if (base) base.transaction('etat', 'readwrite').objectStore('etat').put(donnees, 'donnees');
 }
 /*#FIN:donnees*/
+
+/*#BLOC:son*/
+let audio = null;
+const SON = { etiquette: [1500], trouve: [1100, 1700], inconnu: [260] };
+
+function bip(notes) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    let t = audio.currentTime;
+    notes.forEach(f => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'square';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(.25, t);
+      g.gain.exponentialRampToValueAtTime(.001, t + .15);
+      o.connect(g).connect(audio.destination);
+      o.start(t);
+      o.stop(t + .16);
+      t += .18;
+    });
+  } catch (e) {}
+}
+/*#FIN:son*/
 
 /*#BLOC:analyse*/
 function cleValide(code) {
@@ -184,19 +273,33 @@ function lireEan(texte) {
       if (cleValide(d + chiffres)) return d + chiffres;
     }
   }
+  // Un chiffre mal lu (8 pris pour 6, etc.) : on essaie les chiffres qui se ressemblent,
+  // et on garde la correction seulement si elle est la seule possible
+  const SOSIES = { 0: '868', 1: '74', 3: '8', 4: '1', 5: '6', 6: '85', 7: '1', 8: '6309', 9: '8' };
+  if (chiffres.length === 13) {
+    const possibles = new Set();
+    for (let i = 0; i < 13; i++) {
+      for (const d of SOSIES[chiffres[i]] || '') {
+        const essai = chiffres.slice(0, i) + d + chiffres.slice(i + 1);
+        if (cleValide(essai)) possibles.add(essai);
+      }
+    }
+    if (possibles.size === 1) return [...possibles][0];
+  }
   return '';
 }
 
 function lireFormat(texte) {
   // « 1L » est souvent lu « il » ou « IL »
-  const t = texte.trim().replace(/^[il|I] ?[Ll]$/, '1 L');
+  const t = texte.trim().replace(/^[il|I{}!\][] ?[Ll]$/, '1 L');
   const m = t.match(/(\d+ ?[xX] ?)?(\d+(?:[.,]\d+)?) ?(ml|cl|kg|g|L)\b/i);
   if (!m) return '';
   return (m[1] ? m[1].replace(/ /g, '') : '') + m[2] + ' ' + (/^l$/i.test(m[3]) ? 'L' : m[3].toLowerCase());
 }
 
 function lireUnitaire(texte) {
-  const m = texte.match(/(\d{1,3}) ?[.,] ?(\d{2})/);
+  // Le point est parfois perdu (« 261 €L ») : les 2 derniers chiffres sont les centimes
+  const m = texte.match(/(\d{1,3}) ?[.,]? ?(\d{2})(?!\d)/);
   if (!m) return '';
   return `${m[1]}.${m[2]} €/${/kg|k9/i.test(texte) ? 'kg' : 'L'}`;
 }
@@ -293,6 +396,7 @@ async function demarrerFlux() {
 
 async function basculerCamera() {
   if (flux) return fermerCamera();
+  bip([]); // le son doit être activé par un geste de l'utilisateur
   $('zoneCamera').style.display = 'block';
   $('etat').textContent = 'Ouverture de la caméra…';
   $('btnCamera').disabled = true;
@@ -316,7 +420,7 @@ async function basculerCamera() {
     $('etat').textContent = 'Lecture impossible : vérifiez internet';
     return;
   }
-  $('etat').textContent = 'Visez les étiquettes';
+  $('etat').textContent = mode === 'trouver' ? 'Visez le code-barres du produit' : 'Visez les étiquettes';
   boucle();
 }
 
@@ -409,7 +513,11 @@ function trouverEcrans(photo) {
         ecrans.push(coins.map(([x, y]) => [x * k, y * k]));
       }
     }
-    if (ecrans.length) return ecrans.sort((a, b) => a[0][1] - b[0][1] || a[0][0] - b[0][0]);
+    if (ecrans.length) {
+      // Même hauteur → de gauche à droite (ordre de la ligne), sinon de haut en bas
+      return ecrans.sort((a, b) => Math.abs(a[0][1] - b[0][1]) > (a[3][1] - a[0][1]) / 2
+        ? a[0][1] - b[0][1] : a[0][0] - b[0][0]);
+    }
   }
   return [];
 }
@@ -470,8 +578,10 @@ function preparerZone(ecran, [x1, y1, x2, y2, taille]) {
   return toile;
 }
 
-async function lireZone(ecran, nom) {
-  const image = preparerZone(ecran, ZONES[nom]);
+async function lireZone(ecran, nom, taille) {
+  const zone = ZONES[nom].slice();
+  if (taille) zone[4] = taille;
+  const image = preparerZone(ecran, zone);
   if (!image) return '';
   await lecteur.setParameters({
     tessedit_pageseg_mode: '7',
@@ -482,14 +592,26 @@ async function lireZone(ecran, nom) {
 }
 
 async function lireEtiquette(ecran, forcer) {
-  const ean = lireEan(await lireZone(ecran, 'ean'));
+  // Plusieurs tailles de lecture : on garde la première dont la clé est valide
+  let ean = '';
+  for (const taille of [50, 40, 60, 34]) {
+    ean = lireEan(await lireZone(ecran, 'ean', taille));
+    if (ean) break;
+  }
   if (!ean && !forcer) return;
-  const connu = ean && donnees.articles.find(a => a.ean === ean && a.rayon === donnees.rayon);
+  const connu = ean && donnees.articles.find(a => a.ean === ean && memePlace(a));
   // Déjà lu et vérifié : inutile de recommencer
   if (connu && (connu.sur && connu.lectures >= 2 || connu.corrige)) return;
   const t = {};
   for (const nom of Object.keys(ZONES)) {
     if (nom !== 'ean') t[nom] = await lireZone(ecran, nom);
+  }
+  // Format et prix unitaire illisibles : on relit à d'autres tailles
+  for (const [nom, analyse] of [['format', lireFormat], ['unitaire', lireUnitaire]]) {
+    for (const k of [.8, 1.25]) {
+      if (analyse(t[nom])) break;
+      t[nom] = await lireZone(ecran, nom, Math.round(ZONES[nom][4] * k));
+    }
   }
   const repere = t.code.match(/([A-Z]{2,6}) *-? *(\d{2,4})/);
   const euros = t.euros.replace(/\D/g, ''), centimes = t.centimes.replace(/\D/g, '');
@@ -524,6 +646,10 @@ async function lire(forcer) {
   if (!lecteur || !flux || occupe || !$('video').videoWidth) return false;
   occupe = true;
   try {
+    if (mode === 'trouver') {
+      await chercherProduit();
+      return true;
+    }
     const photo = photographier();
     const ecrans = trouverEcrans(photo);
     dessinerReperes(photo, ecrans);
@@ -585,12 +711,15 @@ function voter(article, lecture) {
 }
 
 function enregistrer(lecture, ecran) {
-  let article = lecture.ean && donnees.articles.find(
-    a => a.ean === lecture.ean && a.rayon === donnees.rayon);
+  let article = lecture.ean && donnees.articles.find(a => a.ean === lecture.ean && memePlace(a));
   if (!article) {
-    article = { id: Date.now() + Math.random(), rayon: donnees.rayon, photo: miniature(ecran) };
+    article = {
+      id: Date.now() + Math.random(), rayon: donnees.rayon, tableau: donnees.tableau,
+      ligne: donnees.ligne, photo: miniature(ecran)
+    };
     CHAMPS.forEach(c => article[c] = '');
     donnees.articles.push(article);
+    bip(SON.etiquette);
     if (navigator.vibrate) navigator.vibrate(120);
   }
   if (article.corrige) return;
@@ -600,12 +729,19 @@ function enregistrer(lecture, ecran) {
 }
 
 function afficher() {
-  const duRayon = donnees.articles.filter(a => a.rayon === donnees.rayon);
-  $('titre').textContent = `Rayon ${donnees.rayon} · ${duRayon.length}`;
-  $('btnPrec').disabled = donnees.rayon === 1;
+  const r = donnees.rayon, t = donnees.tableau, n = nbTableaux(r);
+  $('titre').textContent = `Rayon ${r}`;
+  $('btnPrec').disabled = r === 1;
+  $('nomTableau').textContent = `Tableau ${t}/${n} · Ligne ${donnees.ligne}`;
+  $('btnTabPrec').disabled = t === 1;
+  $('btnTabSuiv').textContent = t === n ? '＋' : '▶';
+  dessinerTableau($('vueTableau'), r, t, null);
+  if (mode === 'trouver') afficherResultat();
+
+  const ligne = etiquettesDe(r, t, donnees.ligne);
   $('liste').textContent = '';
-  if (!duRayon.length) {
-    $('liste').innerHTML = '<li class="vide">Aucune étiquette dans ce rayon</li>';
+  if (!ligne.length) {
+    $('liste').innerHTML = '<li class="vide">Aucune étiquette sur cette ligne : scannez-les de gauche à droite</li>';
     return;
   }
   const creer = (balise, texte, classe) => {
@@ -614,11 +750,13 @@ function afficher() {
     if (classe) e.className = classe;
     return e;
   };
-  duRayon.slice().reverse().forEach(a => {
+  ligne.forEach((a, i) => {
     const li = creer('li'), tete = creer('div', '', 'tete'), noms = creer('div'), details = creer('dl');
     const img = creer('img');
     img.src = a.photo;
-    noms.append(creer('b', a.nom || 'Sans nom'), creer('small', a.marque));
+    const titre = creer('b');
+    titre.append(creer('span', `${i + 1}. `, 'num'), a.nom || 'Sans nom');
+    noms.append(titre, creer('small', a.marque));
     const prix = creer('b', a.prix ? `${a.prix} € ${a.sur ? '✓' : '?'}` : 'Prix ?',
       'prix ' + (a.sur ? 'ok-prix' : 'averif'));
     tete.append(img, noms, prix);
@@ -666,16 +804,290 @@ $('fSupprimer').onclick = () => {
 };
 /*#FIN:fiche-js*/
 
+/*#BLOC:trouver-js*/
+let mode = 'etiquettes', detecteur = null, lecteurCodes = null;
+let dernierCode = '', dernierMoment = 0, dernierResultat = null;
+
+// Lecteur de codes-barres intégré au téléphone (Chrome Android)
+if ('BarcodeDetector' in window) {
+  BarcodeDetector.getSupportedFormats().then(formats => {
+    if (formats.includes('ean_13')) {
+      detecteur = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+    }
+  }).catch(() => {});
+}
+
+async function lireCodeBarres(photo) {
+  if (detecteur) {
+    try {
+      const codes = await detecteur.detect(photo);
+      if (codes.length) return codes[0].rawValue;
+    } catch (e) {}
+    return '';
+  }
+  // Sinon : bibliothèque ZXing
+  if (!window.ZXing) return '';
+  if (!lecteurCodes) {
+    lecteurCodes = new ZXing.MultiFormatReader();
+    const options = new Map();
+    options.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+      ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8,
+      ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E]);
+    options.set(ZXing.DecodeHintType.TRY_HARDER, true);
+    lecteurCodes.setHints(options);
+  }
+  const k = Math.min(1, 1280 / photo.width);
+  const petite = document.createElement('canvas');
+  petite.width = Math.round(photo.width * k);
+  petite.height = Math.round(photo.height * k);
+  petite.getContext('2d').drawImage(photo, 0, 0, petite.width, petite.height);
+  try {
+    const source = new ZXing.HTMLCanvasElementLuminanceSource(petite);
+    return lecteurCodes.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(source))).getText();
+  } catch (e) {
+    return '';
+  }
+}
+
+async function chercherProduit() {
+  const calque = $('calque');
+  calque.getContext('2d').clearRect(0, 0, calque.width, calque.height);
+  let code = await lireCodeBarres(photographier());
+  if (!code) return;
+  if (/^\d{12}$/.test(code)) code = '0' + code; // UPC-A → EAN-13
+  // Même produit toujours devant la caméra : on ne répète pas
+  if (code === dernierCode && Date.now() - dernierMoment < 4000) {
+    dernierMoment = Date.now();
+    return;
+  }
+  dernierCode = code;
+  dernierMoment = Date.now();
+  const trouves = donnees.articles.filter(a => a.ean === code);
+  bip(trouves.length ? SON.trouve : SON.inconnu);
+  if (navigator.vibrate) navigator.vibrate(trouves.length ? [80, 60, 80] : 300);
+  dernierResultat = { code, trouves };
+  afficherResultat();
+}
+
+function afficherResultat() {
+  const info = $('infoProduit');
+  info.textContent = '';
+  info.className = '';
+  info.onclick = null;
+  // Les dessins SVG n'ont pas la propriété .hidden : on passe par l'attribut
+  const montrerPlans = oui => ['planRayon', 'plan'].forEach(id => $(id).toggleAttribute('hidden', !oui));
+  montrerPlans(false);
+  if (!dernierResultat) {
+    info.textContent = 'Scannez le code-barres d’un produit';
+    return;
+  }
+  const { code, trouves } = dernierResultat;
+  const ligne = (balise, texte) => {
+    const e = document.createElement(balise);
+    e.textContent = texte;
+    info.append(e);
+    return e;
+  };
+  if (!trouves.length) {
+    info.className = 'inconnu';
+    ligne('big', 'Produit inconnu');
+    ligne('small', `Code ${code} : son étiquette n’a pas encore été enregistrée.`);
+    return;
+  }
+  const a = trouves.includes(dernierResultat.choisi) ? dernierResultat.choisi : trouves[0];
+  const surLigne = etiquettesDe(a.rayon, a.tableau, a.ligne);
+  info.className = 'trouve';
+  ligne('big', `📍 Rayon ${a.rayon} · Tableau ${a.tableau} · Ligne ${a.ligne}`);
+  ligne('b', `Étiquette ${surLigne.indexOf(a) + 1} sur ${surLigne.length}, en partant de la gauche`);
+  ligne('small', `${a.nom || 'Sans nom'}${a.prix ? ' — ' + a.prix + ' €' : ''} · code ${code}`);
+  // Le même produit a plusieurs étiquettes : on peut afficher les autres
+  trouves.filter(x => x !== a).forEach(x => {
+    const autre = ligne('small', `↪ Aussi : Rayon ${x.rayon} · Tableau ${x.tableau} · Ligne ${x.ligne} (toucher)`);
+    autre.onclick = () => {
+      dernierResultat.choisi = x;
+      afficherResultat();
+    };
+  });
+  montrerPlans(true);
+  dessinerRayon($('planRayon'), a.rayon, a.tableau);
+  dessinerTableau($('plan'), a.rayon, a.tableau, a);
+}
+
+function changerMode(nouveau) {
+  mode = nouveau;
+  $('ongletEtiquettes').classList.toggle('actif', mode === 'etiquettes');
+  $('ongletTrouver').classList.toggle('actif', mode === 'trouver');
+  $('zoneReleve').hidden = $('pied').hidden = mode !== 'etiquettes';
+  $('resultat').hidden = mode !== 'trouver';
+  const calque = $('calque');
+  calque.getContext('2d').clearRect(0, 0, calque.width, calque.height);
+  if (flux) $('etat').textContent = mode === 'trouver' ? 'Visez le code-barres du produit' : 'Visez les étiquettes';
+  if (mode === 'trouver') afficherResultat();
+}
+
+$('ongletEtiquettes').onclick = () => changerMode('etiquettes');
+$('ongletTrouver').onclick = () => changerMode('trouver');
+/*#FIN:trouver-js*/
+
+/*#BLOC:tableau-js*/
+const NS = 'http://www.w3.org/2000/svg';
+
+function svgEl(parent, nom, attributs, texte) {
+  const e = document.createElementNS(NS, nom);
+  Object.entries(attributs).forEach(([k, v]) => e.setAttribute(k, v));
+  if (nom === 'text') e.setAttribute('pointer-events', 'none');
+  if (texte !== undefined) e.textContent = texte;
+  parent.append(e);
+  return e;
+}
+
+function nbLignes(r, t) {
+  return donnees.lignes[r + '-' + t] || 5;
+}
+
+function nbTableaux(r) {
+  return Math.max(donnees.tableaux[r] || 1,
+    ...donnees.articles.filter(a => a.rayon === r).map(a => a.tableau));
+}
+
+function etiquettesDe(r, t, l) {
+  return donnees.articles.filter(a => a.rayon === r && a.tableau === t && a.ligne === l);
+}
+
+// Dessine un tableau : ligne 1 en haut, étiquettes de gauche à droite.
+// Sans cible : mode relevé (on touche une ligne pour la choisir).
+// Avec cible : mode trouver (la ligne et l'étiquette du produit clignotent).
+function dessinerTableau(svg, r, t, cible) {
+  const choix = !cible, L = 360, H = 44, n = nbLignes(r, t);
+  svg.textContent = '';
+  svg.setAttribute('viewBox', `0 0 ${L} ${n * H + 8}`);
+  for (let l = 1; l <= n; l++) {
+    const y = 4 + (l - 1) * H;
+    const choisie = choix && l === donnees.ligne;
+    const visee = cible && cible.ligne === l;
+    const couleur = choisie ? '#2ee58c' : visee ? '#ffd166' : '#93a1b3';
+    const fond = svgEl(svg, 'rect', {
+      x: 2, y: y + 2, width: L - 4, height: H - 4, rx: 8,
+      fill: choisie ? '#173a2a' : visee ? '#3d3315' : '#161d26',
+      stroke: choisie || visee ? couleur : '#273241', 'stroke-width': choisie || visee ? 2.5 : 1
+    });
+    if (choix) {
+      fond.style.cursor = 'pointer';
+      fond.onclick = () => choisirLigne(l);
+    }
+    svgEl(svg, 'text', {
+      x: 18, y: y + H / 2 + 5, fill: couleur, 'font-size': 13, 'font-weight': 700, 'text-anchor': 'middle'
+    }, 'L' + l);
+    // La tablette, sous les étiquettes
+    svgEl(svg, 'rect', { x: 34, y: y + H - 8, width: L - 40, height: 3, fill: '#4a5667', 'pointer-events': 'none' });
+
+    const etiquettes = etiquettesDe(r, t, l);
+    if (!etiquettes.length) {
+      if (choisie) {
+        svgEl(svg, 'text', {
+          x: L / 2 + 16, y: y + H / 2 + 3, fill: '#2ee58c', 'font-size': 12, 'text-anchor': 'middle'
+        }, 'Scannez les étiquettes de cette ligne');
+      }
+      continue;
+    }
+    const pas = (L - 42) / etiquettes.length, largeur = Math.min(58, pas - 3);
+    etiquettes.forEach((a, i) => {
+      const x = 38 + i * pas + (pas - 3 - largeur) / 2;
+      const estCible = cible === a;
+      const groupe = svgEl(svg, 'g', {});
+      groupe.style.cursor = 'pointer';
+      groupe.onclick = e => {
+        e.stopPropagation();
+        ouvrirFiche(a);
+      };
+      if (estCible) {
+        const halo = svgEl(groupe, 'rect', {
+          x: x - 4, y: y + 4, width: largeur + 8, height: H - 12, rx: 6,
+          fill: 'none', stroke: '#ffd166', 'stroke-width': 3
+        });
+        svgEl(halo, 'animate', { attributeName: 'opacity', values: '1;0;1', dur: '1s', repeatCount: 'indefinite' });
+      }
+      svgEl(groupe, 'rect', {
+        x, y: y + 8, width: largeur, height: H - 20, rx: 3, fill: estCible ? '#ffd166' : '#d9d6d8'
+      });
+      if (largeur >= 22) {
+        svgEl(groupe, 'text', {
+          x: x + largeur / 2, y: y + H / 2 + 2, fill: '#111', 'font-size': largeur >= 40 ? 11 : 8,
+          'font-weight': 700, 'text-anchor': 'middle'
+        }, a.prix || '?');
+      }
+    });
+  }
+}
+
+// Vue du rayon : ses tableaux côte à côte, le bon en jaune
+function dessinerRayon(svg, r, tCible) {
+  const n = nbTableaux(r), L = 360, largeur = Math.min(60, (L - 50) / n - 6);
+  svg.textContent = '';
+  svg.setAttribute('viewBox', `0 0 ${L} 54`);
+  svgEl(svg, 'text', { x: 8, y: 32, fill: '#eef2f7', 'font-size': 14, 'font-weight': 700 }, 'R' + r);
+  for (let t = 1; t <= n; t++) {
+    const x = 44 + (t - 1) * (largeur + 6), actif = t === tCible;
+    svgEl(svg, 'rect', {
+      x, y: 8, width: largeur, height: 38, rx: 5, fill: actif ? '#3d3315' : '#161d26',
+      stroke: actif ? '#ffd166' : '#3a4757', 'stroke-width': actif ? 2.5 : 1
+    });
+    if (largeur >= 18) {
+      svgEl(svg, 'text', {
+        x: x + largeur / 2, y: 32, fill: actif ? '#ffd166' : '#93a1b3', 'font-size': 12,
+        'font-weight': 700, 'text-anchor': 'middle'
+      }, 'T' + t);
+    }
+  }
+}
+
+function choisirLigne(l) {
+  donnees.ligne = l;
+  sauver();
+  afficher();
+}
+
+// Tableau suivant ; depuis le dernier, « ＋ » en crée un nouveau
+function changerTableau(pas) {
+  const n = nbTableaux(donnees.rayon);
+  if (pas > 0 && donnees.tableau === n) donnees.tableaux[donnees.rayon] = n + 1;
+  donnees.tableau = Math.max(1, donnees.tableau + pas);
+  donnees.ligne = 1;
+  sauver();
+  afficher();
+}
+
+// Nombre de lignes du tableau (on ne peut pas enlever une ligne qui a des étiquettes)
+function changerNbLignes(pas) {
+  const r = donnees.rayon, t = donnees.tableau;
+  const utilisees = Math.max(1, ...donnees.articles
+    .filter(a => a.rayon === r && a.tableau === t).map(a => a.ligne));
+  donnees.lignes[r + '-' + t] = Math.min(12, Math.max(utilisees, nbLignes(r, t) + pas));
+  donnees.ligne = Math.min(donnees.ligne, nbLignes(r, t));
+  sauver();
+  afficher();
+}
+
+$('btnTabPrec').onclick = () => changerTableau(-1);
+$('btnTabSuiv').onclick = () => changerTableau(1);
+$('btnMoinsLigne').onclick = () => changerNbLignes(-1);
+$('btnPlusLigne').onclick = () => changerNbLignes(1);
+/*#FIN:tableau-js*/
+
 /*#BLOC:navigation*/
 function changerRayon(pas) {
   donnees.rayon = Math.max(1, donnees.rayon + pas);
+  donnees.tableau = 1;
+  donnees.ligne = 1;
   sauver();
   afficher();
 }
 
 function exporterCsv() {
   const cellule = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const lignes = [['rayon', ...CHAMPS], ...donnees.articles.map(a => [a.rayon, ...CHAMPS.map(c => a[c])])];
+  const position = a => etiquettesDe(a.rayon, a.tableau, a.ligne).indexOf(a) + 1;
+  const lignes = [['rayon', 'tableau', 'ligne', 'position', ...CHAMPS],
+    ...donnees.articles.map(a => [a.rayon, a.tableau, a.ligne, position(a), ...CHAMPS.map(c => a[c])])];
   const contenu = '﻿' + lignes.map(l => l.map(cellule).join(';')).join('\r\n');
   const lien = document.createElement('a');
   lien.href = URL.createObjectURL(new Blob([contenu], { type: 'text/csv' }));
