@@ -6,7 +6,6 @@
 <meta name="theme-color" content="#141214">
 <title>Etiquetage</title>
 <style>
-/*#BLOC:style-base*/
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 body {
@@ -20,12 +19,17 @@ button {
 }
 button.principal { background: #1f9d63; }
 button.danger { background: #a83b3b; }
-/*#FIN:style-base*/
 
-/*#BLOC:style-ecran*/
 header { display: flex; align-items: center; gap: 8px; padding: 10px; }
 header h1 { flex: 1; text-align: center; font-size: 18px; }
-header button { padding: 8px 14px; }
+header button { padding: 10px 14px; min-width: 46px; font-size: 17px; }
+#titre {
+  flex: 1; min-width: 0; text-align: center; font-size: 18px; font-weight: 700;
+  padding: 10px 8px; border: 1px solid #273241; border-radius: 12px;
+  background: #1a222d; color: #fff;
+}
+#titre:focus { outline: none; border-color: #2ee58c; }
+#btnCsv { font-size: 13px; padding: 10px; }
 #zoneCamera { position: relative; display: none; height: 32vh; background: #000; flex: none; }
 #video { width: 100%; height: 100%; object-fit: cover; }
 #calque { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -50,9 +54,7 @@ dd { display: inline; }
 .vide { padding: 30px; text-align: center; color: #93a1b3; }
 footer { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
 footer button { width: 100%; font-size: 17px; }
-/*#FIN:style-ecran*/
 
-/*#BLOC:style-fiche*/
 #fiche {
   position: fixed; inset: 0; background: #10151c; overflow-y: auto; padding: 14px; z-index: 5;
 }
@@ -62,9 +64,7 @@ footer button { width: 100%; font-size: 17px; }
   width: 100%; padding: 12px; border: 0; border-radius: 10px;
   background: #1a222d; color: #fff;
 }
-/*#FIN:style-fiche*/
 
-/*#BLOC:style-trouver*/
 .onglets { display: flex; gap: 6px; padding: 0 10px 8px; }
 .onglets button { flex: 1; padding: 10px; background: #1a222d; color: #93a1b3; }
 .onglets button.actif { background: #273241; color: #fff; box-shadow: inset 0 -3px #2ee58c; }
@@ -74,19 +74,23 @@ footer button { width: 100%; font-size: 17px; }
 #infoProduit.inconnu { background: #4a2a14; }
 #infoProduit big { display: block; font-size: 22px; font-weight: 700; margin-bottom: 4px; }
 #infoProduit small { display: block; color: #c4cfdb; margin-top: 4px; }
-/*#FIN:style-trouver*/
 
-/*#BLOC:style-tableau*/
-#zoneReleve { flex: 1; overflow-y: auto; padding: 0 10px 6px; }
+#zoneReleve { flex: 1; overflow-y: auto; padding: 0 10px 24px; }
 #zoneReleve #liste { flex: none; overflow: visible; padding: 0; }
-.navTableau { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.navTableau { display: flex; gap: 8px; align-items: stretch; margin-bottom: 6px; }
 .navTableau b { flex: 1; text-align: center; font-size: 14px; }
-.navTableau button { padding: 8px 11px; }
+.navTableau button { padding: 8px 12px; min-width: 40px; background: #273241; }
+.navTableau .groupe {
+  display: flex; align-items: center; gap: 4px; padding: 4px;
+  background: #1a222d; border-radius: 12px;
+}
+.navTableau .groupe:first-child { flex: 1; }
+#infoLignes { min-width: 54px; text-align: center; font-size: 12px; color: #93a1b3; white-space: nowrap; }
+.aide { margin: 0 2px 8px; font-size: 12px; color: #93a1b3; text-align: center; }
 #vueTableau, #planRayon, #plan {
   width: 100%; display: block; background: #0b0f14; border-radius: 12px; margin-bottom: 8px;
 }
 .num { color: #93a1b3; font-weight: 400; }
-/*#FIN:style-tableau*/
 </style>
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <meta property="og:title" content="Etiquetage">
@@ -120,22 +124,18 @@ footer button { width: 100%; font-size: 17px; }
 <link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="./splash-640x1136.png">
 </head>
 <body>
-<!--#BLOC:entete-->
 <header>
   <button id="btnPrec" aria-label="Rayon précédent">◀</button>
-  <h1 id="titre">Rayon 1</h1>
+  <input id="titre" aria-label="Nom du rayon" value="Rayon 1" enterkeyhint="done">
+  <button id="btnRayonSuiv" aria-label="Rayon suivant">▶</button>
   <button id="btnCsv">CSV</button>
 </header>
-<!--#FIN:entete-->
 
-<!--#BLOC:onglets-->
 <div class="onglets">
   <button id="ongletEtiquettes" class="actif">🏷️ Étiquettes</button>
   <button id="ongletTrouver">🔎 Trouver</button>
 </div>
-<!--#FIN:onglets-->
 
-<!--#BLOC:camera-->
 <div id="zoneCamera">
   <video id="video" playsinline muted autoplay></video>
   <canvas id="calque"></canvas>
@@ -145,17 +145,21 @@ footer button { width: 100%; font-size: 17px; }
   <button id="btnCamera" class="principal">📷 Ouvrir la caméra</button>
   <button id="btnCapture" hidden>Capturer</button>
 </div>
-<!--#FIN:camera-->
 
-<!--#BLOC:liste-->
 <div id="zoneReleve">
-  <div class="navTableau">
+<div class="navTableau">
+  <div class="groupe">
     <button id="btnTabPrec" aria-label="Tableau précédent">◀</button>
     <b id="nomTableau">Tableau 1</b>
     <button id="btnTabSuiv" aria-label="Tableau suivant">▶</button>
-    <button id="btnMoinsLigne" aria-label="Enlever une ligne">−L</button>
-    <button id="btnPlusLigne" aria-label="Ajouter une ligne">+L</button>
   </div>
+  <div class="groupe">
+    <button id="btnMoinsLigne" aria-label="Enlever une ligne">−</button>
+    <span id="infoLignes">5 lignes</span>
+    <button id="btnPlusLigne" aria-label="Ajouter une ligne">+</button>
+  </div>
+</div>
+<p class="aide">Touchez une ligne, scannez de gauche à droite · glissez un point pour le déplacer</p>
   <svg id="vueTableau"></svg>
   <ul id="liste"></ul>
 </div>
@@ -164,10 +168,7 @@ footer button { width: 100%; font-size: 17px; }
   <svg id="planRayon" hidden></svg>
   <svg id="plan" hidden></svg>
 </div>
-<footer id="pied"><button id="btnSuivant">Rayon suivant ▼</button></footer>
-<!--#FIN:liste-->
 
-<!--#BLOC:fiche-->
 <div id="fiche" hidden>
   <img id="fPhoto" alt="Étiquette">
   <label>Produit<input id="fNom"></label>
@@ -182,15 +183,13 @@ footer button { width: 100%; font-size: 17px; }
     <button id="fValider" class="principal">Enregistrer</button>
   </div>
 </div>
-<!--#FIN:fiche-->
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
-/*#BLOC:donnees*/
 const $ = id => document.getElementById(id);
 const CHAMPS = ['nom', 'marque', 'format', 'prix', 'unitaire', 'ean', 'code'];
-let donnees = { rayon: 1, tableau: 1, ligne: 1, lignes: {}, tableaux: {}, articles: [] };
+let donnees = { rayon: 1, tableau: 1, ligne: 1, lignes: {}, tableaux: {}, noms: {}, articles: [] };
 let base = null;
 
 function ouvrirBase() {
@@ -210,15 +209,17 @@ function ouvrirBase() {
   });
 }
 
-// Anciennes données (sans tableau ni ligne) : tout va dans tableau 1, ligne 1
+// Anciennes données : tableau 1, ligne 1 par défaut, et les photos sont supprimées
 function completer() {
   donnees.tableau = donnees.tableau || 1;
   donnees.ligne = donnees.ligne || 1;
   donnees.lignes = donnees.lignes || {};
   donnees.tableaux = donnees.tableaux || {};
+  donnees.noms = donnees.noms || {};
   donnees.articles.forEach(a => {
     a.tableau = a.tableau || 1;
     a.ligne = a.ligne || 1;
+    delete a.photo;
   });
 }
 
@@ -230,9 +231,7 @@ function memePlace(a) {
 function sauver() {
   if (base) base.transaction('etat', 'readwrite').objectStore('etat').put(donnees, 'donnees');
 }
-/*#FIN:donnees*/
 
-/*#BLOC:son*/
 let audio = null;
 const SON = { etiquette: [1500], trouve: [1100, 1700], inconnu: [260] };
 
@@ -254,9 +253,7 @@ function bip(notes) {
     });
   } catch (e) {}
 }
-/*#FIN:son*/
 
-/*#BLOC:analyse*/
 function cleValide(code) {
   if (!/^\d{13}$/.test(code)) return false;
   let somme = 0;
@@ -319,9 +316,7 @@ function controlerPrix(a) {
   a.sur = !!lu && !!calcul && Math.abs(lu - calcul) <= .02;
   a.prix = lu || calcul;
 }
-/*#FIN:analyse*/
 
-/*#BLOC:camera-js*/
 let flux = null, lecteur = null, occupe = false;
 
 // Position de chaque attribut sur l'écran : [gauche, haut, droite, bas, hauteur de lecture]
@@ -682,20 +677,11 @@ async function capturer() {
     await new Promise(r => setTimeout(r, 100));
   }
 }
-/*#FIN:camera-js*/
 
-/*#BLOC:enregistrement*/
 const LIBELLES = {
   format: 'Format', unitaire: 'Prix unitaire', ean: 'Code-barres', code: 'Rayon étiquette'
 };
 
-function miniature(toile) {
-  const petite = document.createElement('canvas');
-  petite.width = 600;
-  petite.height = Math.round(600 * toile.height / toile.width);
-  petite.getContext('2d').drawImage(toile, 0, 0, petite.width, petite.height);
-  return petite.toDataURL('image/jpeg', .6);
-}
 
 // Sur plusieurs lectures, chaque attribut garde la valeur la plus fréquente
 function voter(article, lecture) {
@@ -713,9 +699,10 @@ function voter(article, lecture) {
 function enregistrer(lecture, ecran) {
   let article = lecture.ean && donnees.articles.find(a => a.ean === lecture.ean && memePlace(a));
   if (!article) {
+    // Seules les informations sont gardées, pas la photo (économie de stockage)
     article = {
       id: Date.now() + Math.random(), rayon: donnees.rayon, tableau: donnees.tableau,
-      ligne: donnees.ligne, photo: miniature(ecran)
+      ligne: donnees.ligne
     };
     CHAMPS.forEach(c => article[c] = '');
     donnees.articles.push(article);
@@ -730,9 +717,10 @@ function enregistrer(lecture, ecran) {
 
 function afficher() {
   const r = donnees.rayon, t = donnees.tableau, n = nbTableaux(r);
-  $('titre').textContent = `Rayon ${r}`;
+  if (document.activeElement !== $('titre')) $('titre').value = nomRayon(r);
   $('btnPrec').disabled = r === 1;
-  $('nomTableau').textContent = `Tableau ${t}/${n} · Ligne ${donnees.ligne}`;
+  $('nomTableau').textContent = `Tableau ${t} / ${n}`;
+  $('infoLignes').textContent = `${nbLignes(r, t)} lignes`;
   $('btnTabPrec').disabled = t === 1;
   $('btnTabSuiv').textContent = t === n ? '＋' : '▶';
   dessinerTableau($('vueTableau'), r, t, null);
@@ -741,7 +729,7 @@ function afficher() {
   const ligne = etiquettesDe(r, t, donnees.ligne);
   $('liste').textContent = '';
   if (!ligne.length) {
-    $('liste').innerHTML = '<li class="vide">Aucune étiquette sur cette ligne : scannez-les de gauche à droite</li>';
+    $('liste').innerHTML = `<li class="vide">Ligne ${donnees.ligne} vide : scannez ses étiquettes de gauche à droite</li>`;
     return;
   }
   const creer = (balise, texte, classe) => {
@@ -752,14 +740,12 @@ function afficher() {
   };
   ligne.forEach((a, i) => {
     const li = creer('li'), tete = creer('div', '', 'tete'), noms = creer('div'), details = creer('dl');
-    const img = creer('img');
-    img.src = a.photo;
     const titre = creer('b');
     titre.append(creer('span', `${i + 1}. `, 'num'), a.nom || 'Sans nom');
     noms.append(titre, creer('small', a.marque));
     const prix = creer('b', a.prix ? `${a.prix} € ${a.sur ? '✓' : '?'}` : 'Prix ?',
       'prix ' + (a.sur ? 'ok-prix' : 'averif'));
-    tete.append(img, noms, prix);
+    tete.append(noms, prix);
     Object.entries(LIBELLES).forEach(([c, libelle]) => {
       const bloc = creer('div');
       bloc.append(creer('dt', libelle + ' : '), creer('dd', a[c] || '—', a[c] ? '' : 'averif'));
@@ -770,15 +756,15 @@ function afficher() {
     $('liste').append(li);
   });
 }
-/*#FIN:enregistrement*/
 
-/*#BLOC:fiche-js*/
 let enCours = null;
 const champ = c => $('f' + c[0].toUpperCase() + c.slice(1));
 
 function ouvrirFiche(article) {
   enCours = article;
-  $('fPhoto').src = article.photo;
+  // Les anciennes fiches pouvaient avoir une photo ; les nouvelles n'en ont plus
+  $('fPhoto').hidden = !article.photo;
+  if (article.photo) $('fPhoto').src = article.photo;
   CHAMPS.forEach(c => champ(c).value = article[c]);
   $('fSupprimer').textContent = 'Supprimer';
   $('fiche').hidden = false;
@@ -802,9 +788,7 @@ $('fSupprimer').onclick = () => {
   sauver();
   afficher();
 };
-/*#FIN:fiche-js*/
 
-/*#BLOC:trouver-js*/
 let mode = 'etiquettes', detecteur = null, lecteurCodes = null;
 let dernierCode = '', dernierMoment = 0, dernierResultat = null;
 
@@ -897,12 +881,12 @@ function afficherResultat() {
   const a = trouves.includes(dernierResultat.choisi) ? dernierResultat.choisi : trouves[0];
   const surLigne = etiquettesDe(a.rayon, a.tableau, a.ligne);
   info.className = 'trouve';
-  ligne('big', `📍 Rayon ${a.rayon} · Tableau ${a.tableau} · Ligne ${a.ligne}`);
-  ligne('b', `Étiquette ${surLigne.indexOf(a) + 1} sur ${surLigne.length}, en partant de la gauche`);
+  ligne('big', `📍 ${nomRayon(a.rayon)} · Tableau ${a.tableau} · Ligne ${a.ligne}`);
+  ligne('b', `Point ${surLigne.indexOf(a) + 1} sur ${surLigne.length}, en partant de la gauche`);
   ligne('small', `${a.nom || 'Sans nom'}${a.prix ? ' — ' + a.prix + ' €' : ''} · code ${code}`);
   // Le même produit a plusieurs étiquettes : on peut afficher les autres
   trouves.filter(x => x !== a).forEach(x => {
-    const autre = ligne('small', `↪ Aussi : Rayon ${x.rayon} · Tableau ${x.tableau} · Ligne ${x.ligne} (toucher)`);
+    const autre = ligne('small', `↪ Aussi : ${nomRayon(x.rayon)} · Tableau ${x.tableau} · Ligne ${x.ligne} (toucher)`);
     autre.onclick = () => {
       dernierResultat.choisi = x;
       afficherResultat();
@@ -917,7 +901,7 @@ function changerMode(nouveau) {
   mode = nouveau;
   $('ongletEtiquettes').classList.toggle('actif', mode === 'etiquettes');
   $('ongletTrouver').classList.toggle('actif', mode === 'trouver');
-  $('zoneReleve').hidden = $('pied').hidden = mode !== 'etiquettes';
+  $('zoneReleve').hidden = mode !== 'etiquettes';
   $('resultat').hidden = mode !== 'trouver';
   const calque = $('calque');
   calque.getContext('2d').clearRect(0, 0, calque.width, calque.height);
@@ -927,9 +911,7 @@ function changerMode(nouveau) {
 
 $('ongletEtiquettes').onclick = () => changerMode('etiquettes');
 $('ongletTrouver').onclick = () => changerMode('trouver');
-/*#FIN:trouver-js*/
 
-/*#BLOC:tableau-js*/
 const NS = 'http://www.w3.org/2000/svg';
 
 function svgEl(parent, nom, attributs, texte) {
@@ -954,20 +936,21 @@ function etiquettesDe(r, t, l) {
   return donnees.articles.filter(a => a.rayon === r && a.tableau === t && a.ligne === l);
 }
 
-// Dessine un tableau : ligne 1 en haut, étiquettes de gauche à droite.
-// Sans cible : mode relevé (on touche une ligne pour la choisir).
-// Avec cible : mode trouver (la ligne et l'étiquette du produit clignotent).
+// Dessine un tableau : ligne 1 en haut, une étiquette = un point rond, de gauche à droite.
+// Sans cible : mode relevé (toucher une ligne pour la choisir, glisser un point pour le déplacer).
+// Avec cible : mode trouver (la ligne et le point du produit sont en jaune).
 function dessinerTableau(svg, r, t, cible) {
-  const choix = !cible, L = 360, H = 44, n = nbLignes(r, t);
+  if (svg.dataset.glisse) return; // un point est en train d'être déplacé
+  const choix = !cible, L = 360, H = 46, n = nbLignes(r, t);
   svg.textContent = '';
   svg.setAttribute('viewBox', `0 0 ${L} ${n * H + 8}`);
   for (let l = 1; l <= n; l++) {
-    const y = 4 + (l - 1) * H;
+    const y = 4 + (l - 1) * H, milieu = y + H / 2;
     const choisie = choix && l === donnees.ligne;
     const visee = cible && cible.ligne === l;
     const couleur = choisie ? '#2ee58c' : visee ? '#ffd166' : '#93a1b3';
     const fond = svgEl(svg, 'rect', {
-      x: 2, y: y + 2, width: L - 4, height: H - 4, rx: 8,
+      x: 2, y: y + 2, width: L - 4, height: H - 4, rx: 10,
       fill: choisie ? '#173a2a' : visee ? '#3d3315' : '#161d26',
       stroke: choisie || visee ? couleur : '#273241', 'stroke-width': choisie || visee ? 2.5 : 1
     });
@@ -976,48 +959,95 @@ function dessinerTableau(svg, r, t, cible) {
       fond.onclick = () => choisirLigne(l);
     }
     svgEl(svg, 'text', {
-      x: 18, y: y + H / 2 + 5, fill: couleur, 'font-size': 13, 'font-weight': 700, 'text-anchor': 'middle'
+      x: 20, y: milieu + 5, fill: couleur, 'font-size': 14, 'font-weight': 800, 'text-anchor': 'middle'
     }, 'L' + l);
-    // La tablette, sous les étiquettes
-    svgEl(svg, 'rect', { x: 34, y: y + H - 8, width: L - 40, height: 3, fill: '#4a5667', 'pointer-events': 'none' });
+    // La tablette
+    svgEl(svg, 'line', {
+      x1: 38, x2: L - 8, y1: milieu, y2: milieu, stroke: '#3a4757', 'stroke-width': 2,
+      'stroke-dasharray': '2 5', 'pointer-events': 'none'
+    });
 
     const etiquettes = etiquettesDe(r, t, l);
     if (!etiquettes.length) {
       if (choisie) {
         svgEl(svg, 'text', {
-          x: L / 2 + 16, y: y + H / 2 + 3, fill: '#2ee58c', 'font-size': 12, 'text-anchor': 'middle'
-        }, 'Scannez les étiquettes de cette ligne');
+          x: L / 2 + 18, y: milieu - 6, fill: '#2ee58c', 'font-size': 12, 'text-anchor': 'middle'
+        }, '▶ Scannez de gauche à droite');
       }
       continue;
     }
-    const pas = (L - 42) / etiquettes.length, largeur = Math.min(58, pas - 3);
+    const pas = Math.min(36, (L - 48) / etiquettes.length);
+    const rayonPoint = Math.max(5, Math.min(11, pas / 2 - 2));
     etiquettes.forEach((a, i) => {
-      const x = 38 + i * pas + (pas - 3 - largeur) / 2;
-      const estCible = cible === a;
+      const cx = 40 + pas * (i + .5), estCible = cible === a;
       const groupe = svgEl(svg, 'g', {});
-      groupe.style.cursor = 'pointer';
-      groupe.onclick = e => {
-        e.stopPropagation();
-        ouvrirFiche(a);
-      };
+      groupe.style.cursor = choix ? 'grab' : 'pointer';
+      groupe.style.touchAction = 'none';
+      // Zone de toucher plus large que le point
+      svgEl(groupe, 'circle', { cx, cy: milieu, r: Math.max(pas / 2, 12), fill: 'transparent' });
       if (estCible) {
-        const halo = svgEl(groupe, 'rect', {
-          x: x - 4, y: y + 4, width: largeur + 8, height: H - 12, rx: 6,
-          fill: 'none', stroke: '#ffd166', 'stroke-width': 3
+        const halo = svgEl(groupe, 'circle', {
+          cx, cy: milieu, r: rayonPoint + 5, fill: 'none', stroke: '#ffd166', 'stroke-width': 3
         });
-        svgEl(halo, 'animate', { attributeName: 'opacity', values: '1;0;1', dur: '1s', repeatCount: 'indefinite' });
+        svgEl(halo, 'animate', {
+          attributeName: 'r', values: `${rayonPoint + 3};${rayonPoint + 10};${rayonPoint + 3}`,
+          dur: '1s', repeatCount: 'indefinite'
+        });
       }
-      svgEl(groupe, 'rect', {
-        x, y: y + 8, width: largeur, height: H - 20, rx: 3, fill: estCible ? '#ffd166' : '#d9d6d8'
+      svgEl(groupe, 'circle', {
+        cx, cy: milieu, r: estCible ? rayonPoint + 2 : rayonPoint,
+        fill: estCible ? '#ffd166' : a.sur ? '#2ee58c' : '#ffb347', stroke: '#0b0f14', 'stroke-width': 1.5
       });
-      if (largeur >= 22) {
+      if (rayonPoint >= 8) {
         svgEl(groupe, 'text', {
-          x: x + largeur / 2, y: y + H / 2 + 2, fill: '#111', 'font-size': largeur >= 40 ? 11 : 8,
-          'font-weight': 700, 'text-anchor': 'middle'
-        }, a.prix || '?');
+          x: cx, y: milieu + 4, fill: '#0b0f14', 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle'
+        }, i + 1);
       }
+      // Toucher = ouvrir la fiche ; glisser (relevé seulement) = déplacer dans la ligne
+      groupe.onpointerdown = e => {
+        e.stopPropagation();
+        const echelle = L / svg.getBoundingClientRect().width, depart = e.clientX;
+        let deplace = false;
+        svg.dataset.glisse = '1';
+        groupe.setPointerCapture(e.pointerId);
+        groupe.onpointermove = m => {
+          const dx = (m.clientX - depart) * echelle;
+          if (choix && Math.abs(dx) > 6) deplace = true;
+          if (deplace) groupe.setAttribute('transform', `translate(${dx} 0)`);
+        };
+        groupe.onpointercancel = () => {
+          groupe.onpointermove = groupe.onpointerup = groupe.onpointercancel = null;
+          delete svg.dataset.glisse;
+          afficher();
+        };
+        groupe.onpointerup = u => {
+          groupe.onpointermove = groupe.onpointerup = groupe.onpointercancel = null;
+          delete svg.dataset.glisse;
+          if (!deplace) return ouvrirFiche(a);
+          const x = cx + (u.clientX - depart) * echelle;
+          const place = Math.max(0, Math.min(etiquettes.length - 1, Math.floor((x - 40) / pas)));
+          deplacerEtiquette(a, place);
+        };
+      };
     });
   }
+}
+// Place une étiquette à la position voulue dans sa ligne (0 = tout à gauche)
+function deplacerEtiquette(a, place) {
+  const autres = etiquettesDe(a.rayon, a.tableau, a.ligne).filter(x => x !== a);
+  donnees.articles = donnees.articles.filter(x => x !== a);
+  if (!autres.length) {
+    donnees.articles.push(a);
+  } else if (place < autres.length) {
+    donnees.articles.splice(donnees.articles.indexOf(autres[place]), 0, a);
+  } else {
+    donnees.articles.splice(donnees.articles.indexOf(autres[autres.length - 1]) + 1, 0, a);
+  }
+  sauver();
+  afficher();
+}
+function nomRayon(r) {
+  return donnees.noms[r] || `Rayon ${r}`;
 }
 
 // Vue du rayon : ses tableaux côte à côte, le bon en jaune
@@ -1072,9 +1102,7 @@ $('btnTabPrec').onclick = () => changerTableau(-1);
 $('btnTabSuiv').onclick = () => changerTableau(1);
 $('btnMoinsLigne').onclick = () => changerNbLignes(-1);
 $('btnPlusLigne').onclick = () => changerNbLignes(1);
-/*#FIN:tableau-js*/
 
-/*#BLOC:navigation*/
 function changerRayon(pas) {
   donnees.rayon = Math.max(1, donnees.rayon + pas);
   donnees.tableau = 1;
@@ -1097,12 +1125,23 @@ function exporterCsv() {
 
 $('btnCamera').onclick = basculerCamera;
 $('btnCapture').onclick = capturer;
-$('btnSuivant').onclick = () => changerRayon(1);
+$('btnRayonSuiv').onclick = () => changerRayon(1);
 $('btnPrec').onclick = () => changerRayon(-1);
 $('btnCsv').onclick = exporterCsv;
 
+// Nom du rayon modifiable ; vide = nom par défaut « Rayon N »
+$('titre').onchange = () => {
+  const nom = $('titre').value.trim();
+  if (nom) donnees.noms[donnees.rayon] = nom;
+  else delete donnees.noms[donnees.rayon];
+  sauver();
+  afficher();
+};
+$('titre').onkeydown = e => {
+  if (e.key === 'Enter') $('titre').blur();
+};
+
 ouvrirBase().then(afficher);
-/*#FIN:navigation*/
 </script>
 <!-- mastercode:modules:start -->
 <script>
