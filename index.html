@@ -26,15 +26,9 @@ button.danger { background: #a83b3b; }
 header { display: flex; align-items: center; gap: 8px; padding: 10px; }
 header h1 { flex: 1; text-align: center; font-size: 18px; }
 header button { padding: 8px 14px; }
-#zoneCamera { position: relative; display: none; height: 40vh; background: #000; flex: none; }
+#zoneCamera { position: relative; display: none; height: 38vh; background: #000; flex: none; }
 #video { width: 100%; height: 100%; object-fit: cover; }
-#cadre {
-  position: absolute; left: 4%; width: 92%; aspect-ratio: 1.85; top: 50%;
-  transform: translateY(-50%); border: 3px solid #fff; border-radius: 10px;
-  box-shadow: 0 0 0 999px rgba(0, 0, 0, .45);
-}
-#zoneCamera.ok #cadre { border-color: #2ee58c; }
-#zoneCamera { overflow: hidden; }
+#calque { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #etat {
   position: absolute; bottom: 6px; left: 0; right: 0; text-align: center;
   font-size: 13px; text-shadow: 0 0 4px #000;
@@ -42,14 +36,17 @@ header button { padding: 8px 14px; }
 .actions { display: flex; gap: 8px; padding: 8px 10px; }
 .actions button { flex: 1; }
 #liste { flex: 1; overflow-y: auto; list-style: none; padding: 0 10px; }
-#liste li {
-  display: flex; gap: 10px; align-items: center; padding: 8px; margin-bottom: 6px;
-  background: #1a222d; border-radius: 10px;
-}
-#liste img { width: 74px; height: 42px; object-fit: cover; border-radius: 6px; }
-#liste div { flex: 1; min-width: 0; }
-#liste small { display: block; color: #93a1b3; }
-#liste .averif { color: #ffb347; }
+#liste li { padding: 10px; margin-bottom: 8px; background: #1a222d; border-radius: 10px; }
+.tete { display: flex; gap: 10px; align-items: center; }
+.tete img { width: 86px; border-radius: 6px; }
+.tete div { flex: 1; min-width: 0; }
+.tete small { display: block; color: #93a1b3; }
+.prix { font-size: 19px; white-space: nowrap; }
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 8px; font-size: 13px; }
+dt { display: inline; color: #93a1b3; }
+dd { display: inline; }
+.ok-prix { color: #2ee58c; }
+.averif { color: #ffb347; }
 .vide { padding: 30px; text-align: center; color: #93a1b3; }
 footer { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
 footer button { width: 100%; font-size: 17px; }
@@ -110,7 +107,7 @@ footer button { width: 100%; font-size: 17px; }
 <!--#BLOC:camera-->
 <div id="zoneCamera">
   <video id="video" playsinline muted autoplay></video>
-  <div id="cadre"></div>
+  <canvas id="calque"></canvas>
   <div id="etat"></div>
 </div>
 <div class="actions">
@@ -178,60 +175,76 @@ function cleValide(code) {
   return (10 - somme % 10) % 10 === Number(code[12]);
 }
 
-function trouverEan(lignes) {
-  for (const ligne of lignes) {
-    const groupes = ligne.match(/(\d )?\d{6} ?\d{6,7}/g) || [];
-    for (const groupe of groupes) {
-      const chiffres = groupe.replace(/ /g, '');
-      if (cleValide(chiffres)) return chiffres;
-      // Premier chiffre non lu : la clé de contrôle permet de le retrouver
-      if (/^\d{6} \d{6}$/.test(groupe)) {
-        for (let d = 0; d <= 9; d++) {
-          if (cleValide(d + chiffres)) return d + chiffres;
-        }
-      }
+function lireEan(texte) {
+  const chiffres = texte.replace(/\D/g, '');
+  if (cleValide(chiffres)) return chiffres;
+  // Premier chiffre non lu : la clé de contrôle permet de le retrouver
+  if (chiffres.length === 12) {
+    for (let d = 0; d <= 9; d++) {
+      if (cleValide(d + chiffres)) return d + chiffres;
     }
   }
   return '';
 }
 
-function analyser(texte) {
-  const lignes = texte.split('\n').map(l => l.trim()).filter(Boolean);
-  const r = { nom: '', marque: '', format: '', prix: '', unitaire: '', ean: '', code: '' };
-  r.ean = trouverEan(lignes);
-  const repere = texte.match(/\b([A-Z]{2,5}) *- *(\d{2,4})\b/);
-  if (repere) r.code = repere[1] + '-' + repere[2];
+function lireFormat(texte) {
+  // « 1L » est souvent lu « il » ou « IL »
+  const t = texte.trim().replace(/^[il|I] ?[Ll]$/, '1 L');
+  const m = t.match(/(\d+ ?[xX] ?)?(\d+(?:[.,]\d+)?) ?(ml|cl|kg|g|L)\b/i);
+  if (!m) return '';
+  return (m[1] ? m[1].replace(/ /g, '') : '') + m[2] + ' ' + (/^l$/i.test(m[3]) ? 'L' : m[3].toLowerCase());
+}
 
-  const majuscules = lignes.filter(l => /^[^a-z]*[A-ZÀ-Ü]{3}[^a-z]*$/.test(l) && !/\d/.test(l));
-  r.nom = (majuscules[0] || '').replace(/^[^A-ZÀ-Ü]+/, '');
-  r.marque = majuscules[1] || '';
+function lireUnitaire(texte) {
+  const m = texte.match(/(\d{1,3}) ?[.,] ?(\d{2})/);
+  if (!m) return '';
+  return `${m[1]}.${m[2]} €/${/kg|k9/i.test(texte) ? 'kg' : 'L'}`;
+}
 
-  const unitaire = texte.match(/(\d{1,3})[.,](\d{2})[^\d\n]{0,4}(L|kg)\b/i);
-  if (unitaire) r.unitaire = `${unitaire[1]}.${unitaire[2]} €/${unitaire[3]}`;
+function prixCalcule(format, unitaire) {
+  const f = format.match(/^(?:(\d+)x)?([\d.,]+) (ml|cl|L|kg|g)$/);
+  if (!f || !unitaire) return '';
+  const diviseurs = { ml: 1000, cl: 100, L: 1, kg: 1, g: 1000 };
+  const quantite = (f[1] || 1) * parseFloat(f[2].replace(',', '.')) / diviseurs[f[3]];
+  return (parseFloat(unitaire) * quantite).toFixed(2);
+}
 
-  // « 1L » est souvent lu « il » ou « IL » : on le corrige
-  const format = texte.replace(/^[il|I] ?[Ll]$/m, '1 L')
-    .match(/^(\d+(?:[.,]\d+)?) ?(ml|cl|L|kg|g)$/m);
-  if (format) r.format = format[1] + ' ' + format[2];
-
-  // Les gros chiffres du prix se lisent mal : on le calcule avec le format
-  if (unitaire && format) {
-    const diviseurs = { ml: 1000, cl: 100, l: 1, kg: 1, g: 1000 };
-    const quantite = parseFloat(format[1].replace(',', '.')) / diviseurs[format[2].toLowerCase()];
-    r.prix = (Number(unitaire[1] + '.' + unitaire[2]) * quantite).toFixed(2);
-  }
-  return r;
+// Le prix lu en gros chiffres est comparé au calcul format × prix unitaire
+function controlerPrix(a) {
+  const calcul = prixCalcule(a.format, a.unitaire);
+  const lu = a.prixLu || '';
+  a.sur = !!lu && !!calcul && Math.abs(lu - calcul) <= .02;
+  a.prix = lu || calcul;
 }
 /*#FIN:analyse*/
 
 /*#BLOC:camera-js*/
-let flux = null, lecteur = null, occupe = false, passe = 0;
+let flux = null, lecteur = null, occupe = false;
+
+// Position de chaque attribut sur l'écran : [gauche, haut, droite, bas, hauteur de lecture]
+const ZONES = {
+  nom:      [0, 0, 1, .175, 70],
+  marque:   [0, .175, .65, .30, 50],
+  format:   [0, .50, .38, .65, 50],
+  unitaire: [0, .71, .45, .84, 50],
+  ean:      [0, .86, .49, 1, 50],
+  code:     [.49, .86, .92, 1, 50],
+  euros:    [.45, .37, .81, .86, 80],
+  centimes: [.80, .63, 1, .87, 60]
+};
+const LISTES = {
+  unitaire: '0123456789.,€/Lkg ',
+  ean: '0123456789 ',
+  code: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ',
+  euros: '0123456789',
+  centimes: '0123456789'
+};
 
 async function basculerCamera() {
   if (flux) return fermerCamera();
   try {
     flux = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+      video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1440 } }
     });
   } catch (e) {
     $('btnCamera').textContent = '⚠️ Caméra refusée, réessayer';
@@ -243,16 +256,12 @@ async function basculerCamera() {
   $('btnCamera').textContent = 'Fermer la caméra';
   $('etat').textContent = 'Préparation de la lecture…';
   try {
-    if (!lecteur) {
-      const nouveau = await Tesseract.createWorker('fra');
-      await nouveau.setParameters({ tessedit_pageseg_mode: '11' });
-      lecteur = nouveau;
-    }
+    if (!lecteur) lecteur = await Tesseract.createWorker('fra');
   } catch (e) {
     $('etat').textContent = 'Lecture impossible : vérifiez internet';
     return;
   }
-  $('etat').textContent = 'Placez l’étiquette dans le cadre';
+  $('etat').textContent = 'Visez les étiquettes';
   boucle();
 }
 
@@ -264,62 +273,215 @@ function fermerCamera() {
   $('btnCamera').textContent = '📷 Ouvrir la caméra';
 }
 
-// Découpe la partie de l'image vidéo visible dans le cadre blanc
-function prendreCadre() {
-  const v = $('video'), zone = v.getBoundingClientRect(), c = $('cadre').getBoundingClientRect();
+// Image de la partie de la vidéo visible à l'écran, en pleine résolution
+function photographier() {
+  const v = $('video'), zone = v.getBoundingClientRect();
   const echelle = Math.max(zone.width / v.videoWidth, zone.height / v.videoHeight);
-  const decalageX = (v.videoWidth * echelle - zone.width) / 2;
-  const decalageY = (v.videoHeight * echelle - zone.height) / 2;
+  const largeur = zone.width / echelle, hauteur = zone.height / echelle;
   const toile = document.createElement('canvas');
-  toile.width = 1400;
-  toile.height = Math.round(1400 * c.height / c.width);
+  toile.width = Math.round(largeur);
+  toile.height = Math.round(hauteur);
   toile.getContext('2d').drawImage(v,
-    (c.left - zone.left + decalageX) / echelle, (c.top - zone.top + decalageY) / echelle,
-    c.width / echelle, c.height / echelle,
+    (v.videoWidth - largeur) / 2, (v.videoHeight - hauteur) / 2, largeur, hauteur,
     0, 0, toile.width, toile.height);
   return toile;
 }
 
-// Noir et blanc avec seuil automatique (méthode d'Otsu)
-function contraster(source) {
-  const toile = document.createElement('canvas');
-  toile.width = source.width;
-  toile.height = source.height;
-  const ctx = toile.getContext('2d');
-  ctx.drawImage(source, 0, 0);
-  const image = ctx.getImageData(0, 0, toile.width, toile.height), p = image.data;
-  const histo = new Array(256).fill(0);
-  for (let i = 0; i < p.length; i += 4) {
-    const gris = Math.round(.3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2]);
-    p[i] = gris;
-    histo[gris]++;
+function gris(image) {
+  const p = image.data, g = new Uint8Array(p.length / 4);
+  for (let i = 0; i < g.length; i++) {
+    g[i] = .3 * p[4 * i] + .59 * p[4 * i + 1] + .11 * p[4 * i + 2];
   }
-  const total = p.length / 4, sommeTotale = histo.reduce((s, n, v) => s + n * v, 0);
+  return g;
+}
+
+// Seuil automatique entre clair et foncé (méthode d'Otsu)
+function seuilOtsu(g) {
+  const histo = new Array(256).fill(0);
+  g.forEach(v => histo[v]++);
+  const sommeTotale = histo.reduce((s, n, v) => s + n * v, 0);
   let nb = 0, somme = 0, meilleur = 0, seuil = 128;
   for (let v = 0; v < 256; v++) {
     nb += histo[v];
     somme += v * histo[v];
-    if (!nb || nb === total) continue;
-    const ecart = somme / nb - (sommeTotale - somme) / (total - nb);
-    const score = nb * (total - nb) * ecart * ecart;
+    if (!nb || nb === g.length) continue;
+    const ecart = somme / nb - (sommeTotale - somme) / (g.length - nb);
+    const score = nb * (g.length - nb) * ecart * ecart;
     if (score > meilleur) { meilleur = score; seuil = v; }
   }
-  for (let i = 0; i < p.length; i += 4) {
-    p[i] = p[i + 1] = p[i + 2] = p[i] > seuil ? 255 : 0;
+  return seuil;
+}
+
+// Repère les rectangles clairs (écrans d'étiquettes) et leurs 4 coins
+function trouverEcrans(photo) {
+  const petite = document.createElement('canvas');
+  petite.width = 640;
+  petite.height = Math.round(640 * photo.height / photo.width);
+  const ctx = petite.getContext('2d');
+  ctx.drawImage(photo, 0, 0, petite.width, petite.height);
+  const L = petite.width, H = petite.height;
+  const g = gris(ctx.getImageData(0, 0, L, H));
+  const auto = seuilOtsu(g), k = photo.width / L;
+  for (const seuil of [auto, auto + 35, auto - 25]) {
+    const vu = new Uint8Array(L * H), ecrans = [];
+    for (let depart = 0; depart < L * H; depart++) {
+      if (vu[depart] || g[depart] <= seuil) continue;
+      const pile = [depart];
+      vu[depart] = 1;
+      let n = 0, bord = false;
+      // Coins : haut-gauche, haut-droite, bas-droite, bas-gauche
+      const scores = [-1e9, -1e9, -1e9, -1e9], coins = [];
+      while (pile.length) {
+        const i = pile.pop(), x = i % L, y = (i - x) / L;
+        n++;
+        if (x < 1 || y < 1 || x > L - 2 || y > H - 2) bord = true;
+        [-x - y, x - y, x + y, y - x].forEach((s, c) => {
+          if (s > scores[c]) { scores[c] = s; coins[c] = [x, y]; }
+        });
+        for (const j of [x && i - 1, x < L - 1 && i + 1, i - L, i + L]) {
+          if (j !== false && j >= 0 && j < L * H && !vu[j] && g[j] > seuil) {
+            vu[j] = 1;
+            pile.push(j);
+          }
+        }
+      }
+      if (bord || n < L * H * .015) continue;
+      const [a, b, c, d] = coins;
+      const large = (Math.hypot(b[0] - a[0], b[1] - a[1]) + Math.hypot(c[0] - d[0], c[1] - d[1])) / 2;
+      const haut = (Math.hypot(d[0] - a[0], d[1] - a[1]) + Math.hypot(c[0] - b[0], c[1] - b[1])) / 2;
+      const rapport = large / haut, rempli = n / (large * haut);
+      if (rapport > 1.5 && rapport < 2.3 && rempli > .6 && rempli < 1.15) {
+        ecrans.push(coins.map(([x, y]) => [x * k, y * k]));
+      }
+    }
+    if (ecrans.length) return ecrans.sort((a, b) => a[0][1] - b[0][1] || a[0][0] - b[0][0]);
   }
-  ctx.putImageData(image, 0, 0);
+  return [];
+}
+
+// Redresse un écran penché en un rectangle 1200 × 645
+function redresser(photo, coins) {
+  const source = photo.getContext('2d').getImageData(0, 0, photo.width, photo.height);
+  const toile = document.createElement('canvas');
+  toile.width = 1200;
+  toile.height = 645;
+  const ctx = toile.getContext('2d'), sortie = ctx.createImageData(1200, 645);
+  const [a, b, c, d] = coins;
+  for (let y = 0; y < 645; y++) {
+    const v = y / 644;
+    for (let x = 0; x < 1200; x++) {
+      const u = x / 1199;
+      const px = (a[0] * (1 - u) + b[0] * u) * (1 - v) + (d[0] * (1 - u) + c[0] * u) * v;
+      const py = (a[1] * (1 - u) + b[1] * u) * (1 - v) + (d[1] * (1 - u) + c[1] * u) * v;
+      const i = (Math.min(source.height - 1, Math.round(py)) * source.width
+        + Math.min(source.width - 1, Math.round(px))) * 4;
+      sortie.data.set(source.data.subarray(i, i + 4), (y * 1200 + x) * 4);
+    }
+  }
+  ctx.putImageData(sortie, 0, 0);
   return toile;
+}
+
+// Isole le texte d'une zone : noir sur blanc, recadré, à la bonne taille
+function preparerZone(ecran, [x1, y1, x2, y2, taille]) {
+  const x = Math.max(10, Math.round(x1 * 1200)), y = Math.max(8, Math.round(y1 * 645));
+  const l = Math.min(1190, Math.round(x2 * 1200)) - x, h = Math.min(637, Math.round(y2 * 645)) - y;
+  const image = ecran.getContext('2d').getImageData(x, y, l, h);
+  const g = gris(image), seuil = seuilOtsu(g);
+  if (g.reduce((m, v) => Math.max(m, v), 0) - g.reduce((m, v) => Math.min(m, v), 255) < 60) return null;
+  let gauche = l, droite = 0, haut = h, bas = 0;
+  g.forEach((v, i) => {
+    const noir = v <= seuil, px = i % l, py = (i - px) / l;
+    image.data.fill(noir ? 0 : 255, 4 * i, 4 * i + 3);
+    if (noir) {
+      gauche = Math.min(gauche, px); droite = Math.max(droite, px);
+      haut = Math.min(haut, py); bas = Math.max(bas, py);
+    }
+  });
+  if (droite <= gauche || bas <= haut) return null;
+  const nette = document.createElement('canvas');
+  nette.width = l;
+  nette.height = h;
+  nette.getContext('2d').putImageData(image, 0, 0);
+  const k = Math.min(2, taille / (bas - haut + 1));
+  const toile = document.createElement('canvas');
+  toile.width = Math.round((droite - gauche + 1) * k) + 40;
+  toile.height = Math.round((bas - haut + 1) * k) + 40;
+  const ctx = toile.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, toile.width, toile.height);
+  ctx.drawImage(nette, gauche, haut, droite - gauche + 1, bas - haut + 1,
+    20, 20, toile.width - 40, toile.height - 40);
+  return toile;
+}
+
+async function lireZone(ecran, nom) {
+  const image = preparerZone(ecran, ZONES[nom]);
+  if (!image) return '';
+  await lecteur.setParameters({
+    tessedit_pageseg_mode: '7',
+    tessedit_char_whitelist: LISTES[nom] || ''
+  });
+  const { data } = await lecteur.recognize(image);
+  return data.text.trim();
+}
+
+async function lireEtiquette(ecran, forcer) {
+  const ean = lireEan(await lireZone(ecran, 'ean'));
+  if (!ean && !forcer) return;
+  const connu = ean && donnees.articles.find(a => a.ean === ean && a.rayon === donnees.rayon);
+  // Déjà lu et vérifié : inutile de recommencer
+  if (connu && (connu.sur && connu.lectures >= 2 || connu.corrige)) return;
+  const t = {};
+  for (const nom of Object.keys(ZONES)) {
+    if (nom !== 'ean') t[nom] = await lireZone(ecran, nom);
+  }
+  const repere = t.code.match(/([A-Z]{2,6}) *-? *(\d{2,4})/);
+  const euros = t.euros.replace(/\D/g, ''), centimes = t.centimes.replace(/\D/g, '');
+  const lecture = {
+    nom: t.nom.replace(/^[^0-9A-ZÀ-Ü]+|[^0-9A-ZÀ-Ü%)]+$/gi, ''),
+    marque: t.marque.replace(/^[^0-9A-ZÀ-Ü]+|[^0-9A-ZÀ-Ü]+$/gi, ''),
+    format: lireFormat(t.format),
+    unitaire: lireUnitaire(t.unitaire),
+    prixLu: euros && centimes.length === 2 ? `${Number(euros)}.${centimes}` : '',
+    ean,
+    code: repere ? repere[1] + '-' + repere[2] : ''
+  };
+  enregistrer(lecture, ecran);
+}
+
+function dessinerReperes(photo, ecrans) {
+  const calque = $('calque');
+  calque.width = photo.width;
+  calque.height = photo.height;
+  const ctx = calque.getContext('2d');
+  ctx.strokeStyle = '#2ee58c';
+  ctx.lineWidth = photo.width / 150;
+  ecrans.forEach(coins => {
+    ctx.beginPath();
+    coins.forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.closePath();
+    ctx.stroke();
+  });
 }
 
 async function lire(forcer) {
   if (!lecteur || !flux || occupe || !$('video').videoWidth) return false;
   occupe = true;
   try {
-    const cadre = prendreCadre();
-    const image = passe++ % 2 ? contraster(cadre) : cadre;
-    const { data } = await lecteur.recognize(image);
-    const article = analyser(data.text);
-    if (article.ean || forcer) enregistrer(article, cadre);
+    const photo = photographier();
+    const ecrans = trouverEcrans(photo);
+    dessinerReperes(photo, ecrans);
+    // « Capturer » sans écran repéré : on lit le centre de l'image
+    if (!ecrans.length && forcer) {
+      const l = photo.width * .9, h = l / 1.86;
+      const x = (photo.width - l) / 2, y = (photo.height - h) / 2;
+      ecrans.push([[x, y], [x + l, y], [x + l, y + h], [x, y + h]]);
+    }
+    $('etat').textContent = ecrans.length
+      ? `${ecrans.length} étiquette(s) : lecture, ne bougez pas…` : 'Visez les étiquettes';
+    for (const coins of ecrans) await lireEtiquette(redresser(photo, coins), forcer);
+    if (ecrans.length) $('etat').textContent = `✓ ${ecrans.length} étiquette(s) traitée(s)`;
   } finally {
     occupe = false;
   }
@@ -342,6 +504,10 @@ async function capturer() {
 /*#FIN:camera-js*/
 
 /*#BLOC:enregistrement*/
+const LIBELLES = {
+  format: 'Format', unitaire: 'Prix unitaire', ean: 'Code-barres', code: 'Rayon étiquette'
+};
+
 function miniature(toile) {
   const petite = document.createElement('canvas');
   petite.width = 600;
@@ -350,20 +516,30 @@ function miniature(toile) {
   return petite.toDataURL('image/jpeg', .6);
 }
 
-function enregistrer(article, cadre) {
-  const connu = article.ean && donnees.articles.find(
-    a => a.ean === article.ean && a.rayon === donnees.rayon);
-  if (connu) {
-    // Déjà enregistré : on complète seulement les champs encore vides
-    CHAMPS.forEach(c => { if (!connu[c]) connu[c] = article[c]; });
-    $('etat').textContent = '✓ Déjà enregistré';
-  } else {
-    donnees.articles.push({ ...article, id: Date.now(), rayon: donnees.rayon, photo: miniature(cadre) });
-    $('etat').textContent = '✓ Enregistré : ' + (article.nom || 'à compléter');
+// Sur plusieurs lectures, chaque attribut garde la valeur la plus fréquente
+function voter(article, lecture) {
+  article.votes = article.votes || {};
+  article.lectures = (article.lectures || 0) + 1;
+  Object.entries(lecture).forEach(([c, valeur]) => {
+    if (!valeur) return;
+    const v = article.votes[c] = article.votes[c] || {};
+    v[valeur] = (v[valeur] || 0) + 1;
+    article[c] = Object.keys(v).reduce((a, b) => v[b] > v[a] ? b : a);
+  });
+  controlerPrix(article);
+}
+
+function enregistrer(lecture, ecran) {
+  let article = lecture.ean && donnees.articles.find(
+    a => a.ean === lecture.ean && a.rayon === donnees.rayon);
+  if (!article) {
+    article = { id: Date.now() + Math.random(), rayon: donnees.rayon, photo: miniature(ecran) };
+    CHAMPS.forEach(c => article[c] = '');
+    donnees.articles.push(article);
     if (navigator.vibrate) navigator.vibrate(120);
-    $('zoneCamera').classList.add('ok');
-    setTimeout(() => $('zoneCamera').classList.remove('ok'), 900);
   }
+  if (article.corrige) return;
+  voter(article, lecture);
   sauver();
   afficher();
 }
@@ -377,20 +553,26 @@ function afficher() {
     $('liste').innerHTML = '<li class="vide">Aucune étiquette dans ce rayon</li>';
     return;
   }
+  const creer = (balise, texte, classe) => {
+    const e = document.createElement(balise);
+    if (texte) e.textContent = texte;
+    if (classe) e.className = classe;
+    return e;
+  };
   duRayon.slice().reverse().forEach(a => {
-    const li = document.createElement('li');
-    const img = document.createElement('img');
+    const li = creer('li'), tete = creer('div', '', 'tete'), noms = creer('div'), details = creer('dl');
+    const img = creer('img');
     img.src = a.photo;
-    const texte = document.createElement('div');
-    const nom = document.createElement('b');
-    nom.textContent = a.nom || 'Sans nom';
-    const detail = document.createElement('small');
-    detail.textContent = a.ean || 'Code non lu';
-    texte.append(nom, detail);
-    const prix = document.createElement('b');
-    prix.textContent = a.prix ? a.prix + ' €' : 'Prix ?';
-    if (!a.prix) prix.className = 'averif';
-    li.append(img, texte, prix);
+    noms.append(creer('b', a.nom || 'Sans nom'), creer('small', a.marque));
+    const prix = creer('b', a.prix ? `${a.prix} € ${a.sur ? '✓' : '?'}` : 'Prix ?',
+      'prix ' + (a.sur ? 'ok-prix' : 'averif'));
+    tete.append(img, noms, prix);
+    Object.entries(LIBELLES).forEach(([c, libelle]) => {
+      const bloc = creer('div');
+      bloc.append(creer('dt', libelle + ' : '), creer('dd', a[c] || '—', a[c] ? '' : 'averif'));
+      details.append(bloc);
+    });
+    li.append(tete, details);
     li.onclick = () => ouvrirFiche(a);
     $('liste').append(li);
   });
@@ -411,6 +593,7 @@ function ouvrirFiche(article) {
 
 $('fValider').onclick = () => {
   CHAMPS.forEach(c => enCours[c] = champ(c).value.trim());
+  enCours.corrige = enCours.sur = true;
   $('fiche').hidden = true;
   sauver();
   afficher();

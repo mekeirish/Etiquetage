@@ -1,5 +1,5 @@
 const PREFIX="Etiquetage-";
-const CACHE="Etiquetage-v1797256240382";
+const CACHE="Etiquetage-v1797256723178";
 const ASSETS=['./','./index.html','./manifest.json','./icon.png','./icon-192.png'];
 self.addEventListener('install',e=>{
 self.skipWaiting();
