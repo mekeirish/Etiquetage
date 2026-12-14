@@ -240,18 +240,73 @@ const LISTES = {
   centimes: '0123456789'
 };
 
+// Attend de vraies images (pas noires) de la caméra, 3 s maximum
+async function imagesVisibles(v) {
+  const toile = document.createElement('canvas');
+  toile.width = 32;
+  toile.height = 18;
+  const ctx = toile.getContext('2d', { willReadFrequently: true });
+  for (let essai = 0; essai < 15; essai++) {
+    await new Promise(r => setTimeout(r, 200));
+    if (!v.videoWidth) continue;
+    ctx.drawImage(v, 0, 0, 32, 18);
+    const p = ctx.getImageData(0, 0, 32, 18).data;
+    let lumiere = 0;
+    for (let i = 0; i < p.length; i += 4) lumiere += p[i] + p[i + 1] + p[i + 2];
+    if (lumiere / (p.length / 4) > 15) return true;
+  }
+  return false;
+}
+
+// Essaie plusieurs réglages, puis chaque caméra arrière, jusqu'à avoir une image
+async function demarrerFlux() {
+  const v = $('video');
+  const essais = [
+    { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    { facingMode: { ideal: 'environment' } }
+  ];
+  let autorise = false;
+  for (let i = 0; i < essais.length; i++) {
+    let f;
+    try {
+      f = await navigator.mediaDevices.getUserMedia({ video: essais[i], audio: false });
+    } catch (e) {
+      if (e.name === 'NotAllowedError') throw e;
+      continue;
+    }
+    autorise = true;
+    v.srcObject = f;
+    try { await v.play(); } catch (e) {}
+    if (await imagesVisibles(v)) return f;
+    f.getTracks().forEach(piste => piste.stop());
+    // Après le premier essai, on ajoute chaque caméra du téléphone (arrière d'abord)
+    if (i === 0) {
+      const cameras = (await navigator.mediaDevices.enumerateDevices())
+        .filter(d => d.kind === 'videoinput')
+        .sort((x, y) => /front|avant|user/i.test(x.label) - /front|avant|user/i.test(y.label));
+      cameras.forEach(c => essais.push({ deviceId: { exact: c.deviceId } }));
+    }
+  }
+  if (!autorise) throw new Error('aucune caméra');
+  return null;
+}
+
 async function basculerCamera() {
   if (flux) return fermerCamera();
+  $('zoneCamera').style.display = 'block';
+  $('etat').textContent = 'Ouverture de la caméra…';
+  $('btnCamera').disabled = true;
   try {
-    flux = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1440 } }
-    });
+    flux = await demarrerFlux();
   } catch (e) {
-    $('btnCamera').textContent = '⚠️ Caméra refusée, réessayer';
+    flux = null;
+  }
+  $('btnCamera').disabled = false;
+  if (!flux) {
+    $('zoneCamera').style.display = 'none';
+    $('btnCamera').textContent = '⚠️ Caméra indisponible, réessayer';
     return;
   }
-  $('video').srcObject = flux;
-  $('zoneCamera').style.display = 'block';
   $('btnCapture').hidden = false;
   $('btnCamera').textContent = 'Fermer la caméra';
   $('etat').textContent = 'Préparation de la lecture…';
