@@ -92,6 +92,19 @@ footer button { width: 100%; font-size: 17px; }
   font-size: 13px; background: #2a1d1f; color: #ff8a80;
 }
 .btnSuppr.confirmer { background: #a83b3b; color: #fff; }
+#confirmation {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 4;
+  padding: 30px 10px calc(14px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(0, 0, 0, .65) 35%);
+}
+#confirmation .carte {
+  padding: 14px; border: 2px solid #2ee58c; border-radius: 16px;
+  background: #1a222d; box-shadow: 0 -6px 24px rgba(0, 0, 0, .5);
+}
+#confirmation small { display: block; color: #2ee58c; font-size: 12px; font-weight: 700; }
+#confirmation b { display: block; margin: 4px 0; font-size: 19px; }
+#confirmation span { display: block; color: #c4cfdb; font-size: 14px; }
+#confirmation .actions { padding: 12px 0 0; }
 #vueTableau, #planRayon, #plan {
   width: 100%; display: block; background: #0b0f14; border-radius: 12px; margin-bottom: 8px;
 }
@@ -186,6 +199,17 @@ footer button { width: 100%; font-size: 17px; }
   <div class="actions">
     <button id="fSupprimer" class="danger">Supprimer</button>
     <button id="fValider" class="principal">Enregistrer</button>
+  </div>
+</div>
+<div id="confirmation" hidden>
+  <div class="carte">
+    <small id="cLieu"></small>
+    <b id="cNom"></b>
+    <span id="cDetails"></span>
+    <div class="actions">
+      <button id="cIgnorer">✗ Ignorer</button>
+      <button id="cAjouter" class="principal">✓ Ajouter</button>
+    </div>
   </div>
 </div>
 
@@ -599,7 +623,14 @@ async function lireEtiquette(ecran, forcer) {
     if (ean) break;
   }
   if (!ean && !forcer) return;
+  // Étiquette refusée il y a quelques secondes : on ne redemande pas
+  if (ean && ignores[ean] > Date.now()) return;
   const connu = ean && donnees.articles.find(a => a.ean === ean && memePlace(a));
+  // Doublon : ce code-barres est déjà enregistré ailleurs → ignoré
+  const ailleurs = ean && !connu && donnees.articles.find(a => a.ean === ean);
+  if (ailleurs) {
+    return `Déjà enregistrée : ${nomRayon(ailleurs.rayon)} · T${ailleurs.tableau} · L${ailleurs.ligne}`;
+  }
   // Déjà lu et vérifié : inutile de recommencer
   if (connu && (connu.sur && connu.lectures >= 2 || connu.corrige)) return;
   const t = {};
@@ -624,7 +655,35 @@ async function lireEtiquette(ecran, forcer) {
     ean,
     code: repere ? repere[1] + '-' + repere[2] : ''
   };
+  // Nouvelle étiquette : on demande confirmation avant de l'ajouter
+  if (!connu && !(await demanderConfirmation(lecture))) {
+    if (ean) ignores[ean] = Date.now() + 8000;
+    return 'Étiquette ignorée';
+  }
   enregistrer(lecture, ecran);
+  return connu ? '' : '✓ Étiquette ajoutée';
+}
+// Codes-barres refusés récemment (code → heure jusqu'à laquelle on l'ignore)
+let ignores = {};
+// Affiche ce qui a été lu et attend « Ajouter » (true) ou « Ignorer » (false)
+function demanderConfirmation(lecture) {
+  bip(SON.etiquette);
+  if (navigator.vibrate) navigator.vibrate(120);
+  $('cLieu').textContent = `${nomRayon(donnees.rayon)} · Tableau ${donnees.tableau} · Ligne ${donnees.ligne}`;
+  $('cNom').textContent = lecture.nom || 'Nom non lu';
+  const prix = lecture.prixLu || prixCalcule(lecture.format, lecture.unitaire);
+  $('cDetails').textContent = [prix && prix + ' €', lecture.format, lecture.ean || 'code non lu']
+    .filter(Boolean).join(' · ');
+  $('confirmation').hidden = false;
+  return new Promise(resolve => {
+    const repondre = oui => {
+      $('confirmation').hidden = true;
+      $('cAjouter').onclick = $('cIgnorer').onclick = null;
+      resolve(oui);
+    };
+    $('cAjouter').onclick = () => repondre(true);
+    $('cIgnorer').onclick = () => repondre(false);
+  });
 }
 
 function dessinerReperes(photo, ecrans) {
@@ -661,8 +720,11 @@ async function lire(forcer) {
     }
     $('etat').textContent = ecrans.length
       ? `${ecrans.length} étiquette(s) : lecture, ne bougez pas…` : 'Visez les étiquettes';
-    for (const coins of ecrans) await lireEtiquette(redresser(photo, coins), forcer);
-    if (ecrans.length) $('etat').textContent = `✓ ${ecrans.length} étiquette(s) traitée(s)`;
+    let message = '';
+    for (const coins of ecrans) {
+      message = (await lireEtiquette(redresser(photo, coins), forcer)) || message;
+    }
+    if (ecrans.length) $('etat').textContent = message || `✓ ${ecrans.length} étiquette(s) traitée(s)`;
   } finally {
     occupe = false;
   }
@@ -711,8 +773,6 @@ function enregistrer(lecture, ecran) {
     };
     CHAMPS.forEach(c => article[c] = '');
     donnees.articles.push(article);
-    bip(SON.etiquette);
-    if (navigator.vibrate) navigator.vibrate(120);
   }
   if (article.corrige) return;
   voter(article, lecture);
