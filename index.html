@@ -87,6 +87,11 @@ footer button { width: 100%; font-size: 17px; }
 .navTableau .groupe:first-child { flex: 1; }
 #infoLignes { min-width: 54px; text-align: center; font-size: 12px; color: #93a1b3; white-space: nowrap; }
 .aide { margin: 0 2px 8px; font-size: 12px; color: #93a1b3; text-align: center; }
+.btnSuppr {
+  display: block; margin: 8px 0 0 auto; padding: 6px 12px; border-radius: 8px;
+  font-size: 13px; background: #2a1d1f; color: #ff8a80;
+}
+.btnSuppr.confirmer { background: #a83b3b; color: #fff; }
 #vueTableau, #planRayon, #plan {
   width: 100%; display: block; background: #0b0f14; border-radius: 12px; margin-bottom: 8px;
 }
@@ -751,7 +756,25 @@ function afficher() {
       bloc.append(creer('dt', libelle + ' : '), creer('dd', a[c] || '—', a[c] ? '' : 'averif'));
       details.append(bloc);
     });
-    li.append(tete, details);
+    // Petit bouton de suppression en bas à droite : un 2e appui confirme
+    const suppr = creer('button', '🗑', 'btnSuppr');
+    suppr.setAttribute('aria-label', 'Supprimer cette étiquette');
+    suppr.onclick = e => {
+      e.stopPropagation();
+      if (!suppr.classList.contains('confirmer')) {
+        suppr.classList.add('confirmer');
+        suppr.textContent = 'Confirmer ?';
+        setTimeout(() => {
+          suppr.classList.remove('confirmer');
+          suppr.textContent = '🗑';
+        }, 3000);
+        return;
+      }
+      donnees.articles = donnees.articles.filter(x => x !== a);
+      sauver();
+      afficher();
+    };
+    li.append(tete, details, suppr);
     li.onclick = () => ouvrirFiche(a);
     $('liste').append(li);
   });
